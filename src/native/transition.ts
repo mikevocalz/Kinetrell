@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
@@ -45,11 +46,22 @@ export function buildTransitionAnimation<T extends Animatable>(
 ): T {
   'worklet';
   const ease = transition.ease;
+  // The reduced-motion policy is applied before this is called; Reanimated must
+  // not apply the OS setting again (its default, ReduceMotion.System).
+  const never = ReduceMotion.Never;
   const animation =
     typeof ease !== 'string' && ease.type === 'spring'
-      ? withSpring(to as never, { stiffness: ease.stiffness, damping: ease.damping, mass: ease.mass ?? 1 }, callback)
-      : withTiming(to as never, { duration: transition.durationMs, easing: toReanimatedEasing(ease) }, callback);
-  return (transition.delayMs > 0 ? withDelay(transition.delayMs, animation) : animation) as unknown as T;
+      ? withSpring(
+          to as never,
+          { stiffness: ease.stiffness, damping: ease.damping, mass: ease.mass ?? 1, reduceMotion: never },
+          callback,
+        )
+      : withTiming(
+          to as never,
+          { duration: transition.durationMs, easing: toReanimatedEasing(ease), reduceMotion: never },
+          callback,
+        );
+  return (transition.delayMs > 0 ? withDelay(transition.delayMs, animation, never) : animation) as unknown as T;
 }
 
 function stateKey(state: MotionState): string {
@@ -77,15 +89,19 @@ export function useMotionTransition(
   const onCompleteRef = useRef(options.onComplete);
   onCompleteRef.current = options.onComplete;
   const key = stateKey(state);
-  const mounted = useRef(false);
+  // The state the view is moving to (or resting in). The first one applies
+  // without motion, and the view is at rest in it. Keyed so a repeated effect
+  // run (StrictMode) does not animate to where the view already is.
+  const applied = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!mounted.current) {
-      // The first state is applied without motion, and the view is at rest in it.
-      mounted.current = true;
+    if (applied.current === key) return;
+    if (applied.current === null) {
+      applied.current = key;
       onCompleteRef.current?.();
       return;
     }
+    applied.current = key;
     const next = JSON.parse(key) as Record<string, number | string>;
     const done = () => onCompleteRef.current?.();
     cancelAnimation(values);
@@ -115,12 +131,16 @@ export function useMotionTransitionValue(
 ): SharedValue<number> {
   const transition = useMemo(() => compileTransition(definition), [definition]);
   const read = typeof target === 'function' ? target : null;
-  const value = useSharedValue(read ? 0 : (target as number));
+  // A worklet reader can run on the JS thread too: the value starts where the
+  // target already is, so nothing animates in on mount.
+  const value = useSharedValue(read ? read() : (target as number));
   const reduce = useShouldReduce(options.reducedMotion);
   const fromReact = read ? null : (target as number);
 
+  const appliedNumber = useRef<number | null>(fromReact);
   useEffect(() => {
-    if (fromReact === null) return;
+    if (fromReact === null || appliedNumber.current === fromReact) return;
+    appliedNumber.current = fromReact;
     cancelAnimation(value);
     value.value = reduce || transition.durationMs === 0 ? fromReact : buildTransitionAnimation(transition, fromReact);
   }, [fromReact, reduce, transition, value]);
@@ -128,7 +148,9 @@ export function useMotionTransitionValue(
   useAnimatedReaction(
     () => (read ? read() : null),
     (next, previous) => {
-      if (next === null || next === previous) return;
+      // The first run (and every re-registration) only reports where the target
+      // is; the value already started there.
+      if (next === null || previous === null || next === previous) return;
       value.value = reduce || transition.durationMs === 0 ? next : buildTransitionAnimation(transition, next);
     },
     [read, reduce, transition],

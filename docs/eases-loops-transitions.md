@@ -51,14 +51,22 @@ defineMotion({ id: 'pulse', repeat: 'infinite', yoyo: false, initial, tracks });
 (CSS `animation-direction: alternate`). `CompiledMotion.durationMs` stays one
 run; `cyclePlayhead(compiled, elapsedMs)` gives the playhead within a run.
 
-- Native: `useMotion` drives the playhead with `withRepeat` on the UI thread.
-  `pause()` holds it; `resume()` finishes the current run and keeps looping.
-  `delayMs` waits before the first run only (CSS `animation-delay`).
+- Native: a repeating motion runs on a clock (elapsed time across its runs,
+  or across one there-and-back cycle when infinite), advanced with
+  `withTiming`/`withRepeat` on the UI thread; the playhead is read off it with
+  `cyclePlayhead`. `pause()` holds it and `resume()` carries on in the same run
+  and direction. `delayMs` waits before the first run only (CSS
+  `animation-delay`).
 - Web: `createGsapTimeline` sets the timeline's `repeat`, `yoyo` and `delay`
   (GSAP waits the delay when a paused timeline is played);
   `GsapMotionProvider` takes `delayMs`.
-- Reduced motion (`'finish'`): a finite repeat rests where its last run ends;
-  an infinite one rests at the end of a run.
+- Reduced motion (`'finish'`): a finite repeat rests where its last run ends
+  (on web through `totalProgress(1)`); an infinite one rests at the end of a
+  run.
+- Kinetrell applies the reduced-motion policy itself, so every Reanimated
+  animation it starts passes `reduceMotion: ReduceMotion.Never`; otherwise
+  Reanimated's default (`System`) would also skip motions whose policy is
+  `'never'`.
 
 Keyframes (`keyframesToTracks`) take a per-segment ease, as CSS applies its
 timing function between each pair of keyframes, so a CSS `@keyframes` loop

@@ -1,5 +1,6 @@
 import {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedScrollHandler,
   useSharedValue,
   withTiming,
@@ -43,9 +44,12 @@ export function useScrollRetract(
     const duration = motion.compiled.durationMs;
     const current = duration === 0 ? 0 : motion.playheadMs.value / duration;
     const target = retractSettleTarget(current, scrollOffset, nearStart);
+    // Scroll-linked: the settle finishes the finger's motion, so it runs
+    // whatever the OS motion setting, as the scroll itself does.
     motion.playheadMs.value = withTiming(target * duration, {
       duration: settleDurationMs,
       easing: settleEasing,
+      reduceMotion: ReduceMotion.Never,
     });
   };
 

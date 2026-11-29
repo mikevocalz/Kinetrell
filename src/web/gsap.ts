@@ -32,7 +32,12 @@ export function settleReducedMotion(
   timeline: gsap.core.Timeline,
   behavior: WebReducedMotionBehavior = 'finish',
 ) {
-  if (behavior === 'finish') timeline.progress(1);
+  // A finite repeat rests where its last run ends (a yoyo with an odd repeat
+  // count ends back at the start); an infinite one at the end of a run.
+  if (behavior === 'finish') {
+    if (timeline.repeat() > 0) timeline.totalProgress(1);
+    else timeline.progress(1);
+  }
   timeline.pause();
   return timeline;
 }

@@ -22,6 +22,9 @@
 - Fix: the native playhead advances linearly. It used `withTiming`'s default
   `inOut(quad)` easing, which distorted the timing of every native motion.
 - Fix: tracks end exactly on their target value.
+- Fix: native animations pass `reduceMotion: ReduceMotion.Never`, so the
+  `'never'` policy holds under the OS setting (Reanimated defaults every
+  animation to `ReduceMotion.System`).
 - Fix: `createGsapTimeline` renders each target's initial state when the
   timeline is built (`immediateRender`). Before, it waited for the first tick,
   so a delayed entrance showed its end state for the length of the delay and

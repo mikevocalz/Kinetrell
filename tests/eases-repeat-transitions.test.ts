@@ -17,7 +17,7 @@ import {
   steps,
 } from '../src/core/index.js';
 import { retractProgress, retractSettleTarget } from '../src/native/scroll-math.js';
-import { createGsapTimeline, toGsapEase } from '../src/web/gsap.js';
+import { createGsapTimeline, settleReducedMotion, toGsapEase } from '../src/web/gsap.js';
 
 describe('cubic-bezier eases', () => {
   it('matches the CSS `ease` curve at its midpoint', () => {
@@ -283,6 +283,24 @@ describe('GSAP timelines', () => {
     const timeline = createGsapTimeline(motion, { box }, { paused: true });
     expect(timeline.repeat()).toBe(-1);
     expect(timeline.yoyo()).toBe(true);
+    timeline.kill();
+  });
+
+  it('settle a finite repeat where its last run ends, as native does', () => {
+    const box = { x: 0 };
+    const motion = compileMotion(
+      defineMotion({
+        id: 'there-and-back',
+        repeat: 1,
+        yoyo: true,
+        initial: { box: { x: 0 } },
+        tracks: [{ target: 'box', to: { x: 100 }, durationMs: 200 }],
+      }),
+    );
+    const timeline = createGsapTimeline(motion, { box }, { paused: true });
+    settleReducedMotion(timeline, 'finish');
+    expect(box.x).toBe(0);
+    expect(cyclePlayhead(motion, 400)).toBe(0);
     timeline.kill();
   });
 });
