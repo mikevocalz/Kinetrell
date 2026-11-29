@@ -95,7 +95,10 @@ export function createGsapTimeline(
   for (const [targetId, initial] of Object.entries(motion.initial)) {
     const target = targets[targetId];
     if (!target) throw new Error(`Missing GSAP target: ${targetId}`);
-    timeline.set(target, initial as gsap.TweenVars, 0);
+    // The initial state holds from the moment the timeline exists, through any
+    // delay, not from its first tick: a delayed entrance must not show its end
+    // state and then jump back.
+    timeline.set(target, { ...(initial as gsap.TweenVars), immediateRender: true }, 0);
   }
 
   for (const track of motion.tracks) {

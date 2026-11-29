@@ -22,6 +22,10 @@
 - Fix: the native playhead advances linearly. It used `withTiming`'s default
   `inOut(quad)` easing, which distorted the timing of every native motion.
 - Fix: tracks end exactly on their target value.
+- Fix: `createGsapTimeline` renders each target's initial state when the
+  timeline is built (`immediateRender`). Before, it waited for the first tick,
+  so a delayed entrance showed its end state for the length of the delay and
+  then jumped back.
 
 - `GsapMotionProvider` takes `reducedMotionBehavior` (`'finish' | 'pause'`,
   default `'finish'`), matching the native runtime option of the same name.

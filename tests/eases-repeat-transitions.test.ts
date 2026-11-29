@@ -17,7 +17,7 @@ import {
   steps,
 } from '../src/core/index.js';
 import { retractProgress, retractSettleTarget } from '../src/native/scroll-math.js';
-import { toGsapEase } from '../src/web/gsap.js';
+import { createGsapTimeline, toGsapEase } from '../src/web/gsap.js';
 
 describe('cubic-bezier eases', () => {
   it('matches the CSS `ease` curve at its midpoint', () => {
@@ -250,5 +250,39 @@ describe('track endpoints', () => {
       }),
     );
     expect(evaluateMotion(motion, 100).water.scaleY).toBe(0.3);
+  });
+});
+
+describe('GSAP timelines', () => {
+  it('apply the initial state when built, before any delay has passed', () => {
+    const box = { y: 0 };
+    const motion = compileMotion(
+      defineMotion({
+        id: 'slide-up',
+        initial: { box: { y: 24 } },
+        tracks: [{ target: 'box', to: { y: 0 }, durationMs: 300 }],
+      }),
+    );
+    const timeline = createGsapTimeline(motion, { box }, { paused: true, delayMs: 160 });
+    expect(box.y).toBe(24);
+    expect(timeline.delay()).toBeCloseTo(0.16, 9);
+    timeline.kill();
+  });
+
+  it('repeat and yoyo the whole timeline', () => {
+    const box = { opacity: 0 };
+    const motion = compileMotion(
+      defineMotion({
+        id: 'glow',
+        repeat: 'infinite',
+        yoyo: true,
+        initial: { box: { opacity: 0.35 } },
+        tracks: [{ target: 'box', to: { opacity: 1 }, durationMs: 1600 }],
+      }),
+    );
+    const timeline = createGsapTimeline(motion, { box }, { paused: true });
+    expect(timeline.repeat()).toBe(-1);
+    expect(timeline.yoyo()).toBe(true);
+    timeline.kill();
   });
 });
