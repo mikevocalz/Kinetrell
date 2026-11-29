@@ -3,12 +3,20 @@ import type { DependencyList } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import type { CompiledMotion, EaseName } from '../core/types.js';
+import { applyEase, springDurationMs } from '../core/easing.js';
+import type {
+  CompiledMotion,
+  CompiledTransition,
+  MotionEase,
+  MotionState,
+} from '../core/types.js';
 
 export type GsapTargetMap = Readonly<Record<string, gsap.TweenTarget>>;
 
 export type GsapTimelineOptions = Readonly<{
   paused?: boolean;
+  /** Wait before the first run (CSS `animation-delay`); repeats do not wait again. */
+  delayMs?: number;
 }>;
 
 /**
@@ -24,15 +32,26 @@ export function settleReducedMotion(
   timeline: gsap.core.Timeline,
   behavior: WebReducedMotionBehavior = 'finish',
 ) {
-  if (behavior === 'finish') timeline.progress(1);
+  // A finite repeat rests where its last run ends (a yoyo with an odd repeat
+  // count ends back at the start); an infinite one at the end of a run.
+  if (behavior === 'finish') {
+    if (timeline.repeat() > 0) timeline.totalProgress(1);
+    else timeline.progress(1);
+  }
   timeline.pause();
   return timeline;
 }
 
 let scrollTriggerRegistered = false;
 
-export function toGsapEase(name: EaseName): string {
-  switch (name) {
+/**
+ * The GSAP ease for a Kinetrell ease: GSAP's own name for the named eases,
+ * and the core easing as an ease function for curves, steps and springs, so
+ * the browser draws the curve native draws.
+ */
+export function toGsapEase(ease: MotionEase): string | ((progress: number) => number) {
+  if (typeof ease !== 'string') return (progress: number) => applyEase(ease, progress);
+  switch (ease) {
     case 'linear':
       return 'none';
     case 'quad.in':
@@ -71,12 +90,20 @@ export function createGsapTimeline(
   targets: GsapTargetMap,
   options: GsapTimelineOptions = {},
 ) {
-  const timeline = gsap.timeline({ paused: options.paused ?? true });
+  const timeline = gsap.timeline({
+    paused: options.paused ?? true,
+    repeat: motion.repeat === 'infinite' ? -1 : motion.repeat,
+    yoyo: motion.yoyo,
+    delay: seconds(options.delayMs ?? 0),
+  });
 
   for (const [targetId, initial] of Object.entries(motion.initial)) {
     const target = targets[targetId];
     if (!target) throw new Error(`Missing GSAP target: ${targetId}`);
-    timeline.set(target, initial as gsap.TweenVars, 0);
+    // The initial state holds from the moment the timeline exists, through any
+    // delay, not from its first tick: a delayed entrance must not show its end
+    // state and then jump back.
+    timeline.set(target, { ...(initial as gsap.TweenVars), immediateRender: true }, 0);
   }
 
   for (const track of motion.tracks) {
@@ -108,6 +135,42 @@ export function createGsapTimeline(
   }
 
   return timeline;
+}
+
+export type GsapTransitionOptions = Readonly<{
+  /** Jump to the state with no tween (reduced motion, or the first frame). */
+  immediate?: boolean;
+  onComplete?: () => void;
+}>;
+
+/**
+ * Moves `target` to `state` under a compiled transition, from wherever it is
+ * now: a running tween on the same properties is replaced, not queued. A
+ * spring runs for its rest time with the spring as its ease.
+ */
+export function gsapTransitionTo(
+  target: gsap.TweenTarget,
+  state: MotionState,
+  transition: CompiledTransition,
+  options: GsapTransitionOptions = {},
+) {
+  const ease = transition.ease;
+  const durationMs =
+    typeof ease !== 'string' && ease.type === 'spring' ? springDurationMs(ease) : transition.durationMs;
+  if (options.immediate || durationMs === 0) {
+    gsap.killTweensOf(target, Object.keys(state).join(','));
+    gsap.set(target, state as gsap.TweenVars);
+    options.onComplete?.();
+    return null;
+  }
+  return gsap.to(target, {
+    ...(state as gsap.TweenVars),
+    duration: seconds(durationMs),
+    delay: seconds(transition.delayMs),
+    ease: toGsapEase(ease),
+    overwrite: 'auto',
+    onComplete: options.onComplete,
+  });
 }
 
 export type ScrollTriggerConfig = Parameters<typeof ScrollTrigger.create>[0];

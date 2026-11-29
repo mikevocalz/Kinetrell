@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Eases: `MotionEase` adds `cubicBezier()` (with an `inOut` mirror),
+  `steps()` and `spring()` to the named eases. `applyEase` is a worklet and
+  is the one implementation the core, the native runtime and `toGsapEase`
+  use. `springDurationMs`, `springPosition` and `solveCubicBezier` are
+  exported. See `docs/eases-loops-transitions.md`.
+- Repeating motions: `MotionDefinition.repeat` (count or `'infinite'`) and
+  `yoyo`; `CompiledMotion` carries `repeat` and `yoyo`; `cyclePlayhead`.
+  Native `useMotion` loops with `withRepeat` and takes `delayMs`; web
+  `createGsapTimeline` sets `repeat`, `yoyo` and `delay`, and
+  `GsapMotionProvider` takes `delayMs`.
+- Transitions: `defineTransition`, `compileTransition`; native
+  `useMotionTransition`, `MotionTransitionView`, `useMotionTransitionValue`;
+  web `gsapTransitionTo`.
+- Native: `useMotionValue`, `useScrollRetract` (with `retractProgress` and
+  `retractSettleTarget`), `createMotionComponent`, `useSystemReducedMotion`,
+  and the `SharedValue` type. `xPercent`, `yPercent`, `skewX` and `skewY`
+  map to styles.
+- Fix: the native playhead advances linearly. It used `withTiming`'s default
+  `inOut(quad)` easing, which distorted the timing of every native motion.
+- Fix: tracks end exactly on their target value.
+- Fix: native animations pass `reduceMotion: ReduceMotion.Never`, so the
+  `'never'` policy holds under the OS setting (Reanimated defaults every
+  animation to `ReduceMotion.System`).
+- Fix: `createGsapTimeline` renders each target's initial state when the
+  timeline is built (`immediateRender`). Before, it waited for the first tick,
+  so a delayed entrance showed its end state for the length of the delay and
+  then jumped back.
+
 - `GsapMotionProvider` takes `reducedMotionBehavior` (`'finish' | 'pause'`,
   default `'finish'`), matching the native runtime option of the same name.
   `'pause'` keeps a scroll-linked scene at the start of its range under

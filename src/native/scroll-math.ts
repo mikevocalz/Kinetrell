@@ -112,3 +112,34 @@ export function directionalSnapPoint(
   }
   return ordered[0]!;
 }
+
+/**
+ * Retract progress (0 shown, 1 fully retracted) after a scroll delta: moving
+ * down by `delta` retracts by `delta / distance`, moving up reveals. It follows
+ * the delta, not the absolute offset, so a surface starts coming back the
+ * moment the scroll reverses.
+ */
+export function retractProgress(
+  current: number,
+  delta: number,
+  distance: number,
+): number {
+  'worklet';
+  if (distance <= 0) return 0;
+  return clamp01(current + delta / distance);
+}
+
+/**
+ * Where a retracting surface settles when scrolling stops: fully shown or
+ * fully retracted, never part-way, and always shown within `nearStart` of the
+ * top so it cannot be left hidden over the start of the content.
+ */
+export function retractSettleTarget(
+  progress: number,
+  scrollOffset: number,
+  nearStart: number,
+): 0 | 1 {
+  'worklet';
+  if (scrollOffset <= nearStart) return 0;
+  return progress > 0.5 ? 1 : 0;
+}

@@ -1,9 +1,15 @@
 import {
   cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -15,10 +21,11 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { compileMotion } from '../core/compile.js';
+import { compileMotion, cyclePlayhead } from '../core/compile.js';
 import type {
   CompiledMotion,
   MotionDefinition,
+  MotionValue,
 } from '../core/types.js';
 import { createNativeTargetPlan } from './plan.js';
 import { reducedMotionDestination, type ReducedMotionBehavior } from './lifecycle.js';
@@ -32,6 +39,8 @@ export type ReducedMotionPolicy = 'system' | 'always' | 'never';
 export type NativeMotionOptions = Readonly<{
   autoplay?: boolean;
   playbackRate?: number;
+  /** Wait before `play()` and `restart()` start the playhead (CSS `animation-delay`). */
+  delayMs?: number;
   reducedMotion?: ReducedMotionPolicy;
   reducedMotionBehavior?: ReducedMotionBehavior;
   pauseOnBackground?: boolean;
@@ -53,18 +62,45 @@ export type NativeMotionHandle = Readonly<{
   cancel: () => void;
 }>;
 
+// The playhead is time: it must advance linearly, and every track applies its
+// own ease. (withTiming's default easing is inOut(quad).)
+const LINEAR = Easing.linear;
+// Kinetrell applies the reduced-motion policy itself before it animates, so
+// Reanimated must not apply the OS setting a second time (its default is
+// ReduceMotion.System, which would skip a motion whose policy is 'never').
+const NEVER = ReduceMotion.Never;
+
+/** Where a repeating motion rests once its runs are spent. */
+function finalRunEnd(motion: CompiledMotion): number {
+  if (motion.repeat === 'infinite') return motion.durationMs;
+  return motion.yoyo && motion.repeat % 2 === 1 ? 0 : motion.durationMs;
+}
+
+/**
+ * The clock a repeating motion runs on: elapsed time across all its runs
+ * (finite), or across one there-and-back cycle (infinite). The playhead is
+ * read off it, so pausing and resuming keeps the run and its direction.
+ */
+function repeatSpan(motion: CompiledMotion): number {
+  if (motion.repeat === 'infinite') return motion.durationMs * (motion.yoyo ? 2 : 1);
+  return motion.durationMs * (motion.repeat + 1);
+}
+
 export function useMotion(
   definition: MotionDefinition,
   options: NativeMotionOptions = {},
 ): NativeMotionHandle {
   const compiled = useMemo(() => compileMotion(definition), [definition]);
   const playheadMs = useSharedValue(0);
+  const clockMs = useSharedValue(0);
   const systemReducedMotion = useReducedMotion();
   const playbackRateRef = useRef(options.playbackRate ?? 1);
   const directionRef = useRef<1 | -1>(1);
   const playingRef = useRef(false);
   const onCompleteRef = useRef(options.onComplete);
   const resumeAfterBackgroundRef = useRef(false);
+  const delayMs = Math.max(0, options.delayMs ?? 0);
+  const repeats = compiled.repeat !== 0;
 
   onCompleteRef.current = options.onComplete;
 
@@ -77,13 +113,23 @@ export function useMotion(
     return Math.min(1, Math.max(0, playheadMs.value / compiled.durationMs));
   });
 
+  // A repeating motion's playhead follows its clock on the UI thread.
+  useAnimatedReaction(
+    () => clockMs.value,
+    (clock, previous) => {
+      if (!repeats || previous === null || clock === previous) return;
+      playheadMs.value = cyclePlayhead(compiled, clock);
+    },
+    [compiled, repeats],
+  );
+
   const notifyComplete = useCallback(() => {
     playingRef.current = false;
     onCompleteRef.current?.();
   }, []);
 
   const animateTo = useCallback(
-    (destination: number, direction: 1 | -1) => {
+    (destination: number, direction: 1 | -1, waitMs = 0) => {
       cancelAnimation(playheadMs);
       directionRef.current = direction;
 
@@ -105,53 +151,120 @@ export function useMotion(
       }
 
       playingRef.current = true;
-      playheadMs.value = withTiming(
+      const timing = withTiming(
         destination,
-        {
-          duration: distance / rate,
-        },
+        { duration: distance / rate, easing: LINEAR, reduceMotion: NEVER },
         (finished) => {
           if (finished) scheduleOnRN(notifyComplete);
         },
       );
+      playheadMs.value = waitMs > 0 ? withDelay(waitMs, timing, NEVER) : timing;
     },
     [compiled.durationMs, notifyComplete, playheadMs, shouldReduceMotion],
   );
 
+  /** Runs a repeating motion's clock from `fromClockMs`. */
+  const runLoop = useCallback(
+    (fromClockMs: number, waitMs: number) => {
+      cancelAnimation(clockMs);
+      cancelAnimation(playheadMs);
+      directionRef.current = 1;
+      const span = repeatSpan(compiled);
+
+      if (shouldReduceMotion) {
+        clockMs.value = compiled.repeat === 'infinite' ? compiled.durationMs : span;
+        playheadMs.value = finalRunEnd(compiled);
+        playingRef.current = false;
+        if (compiled.repeat !== 'infinite') onCompleteRef.current?.();
+        return;
+      }
+
+      const from = Math.min(Math.max(0, fromClockMs), span);
+      if (compiled.repeat !== 'infinite' && from >= span) {
+        playingRef.current = false;
+        return;
+      }
+
+      const rate = playbackRateRef.current;
+      playingRef.current = true;
+      clockMs.value = from;
+      let animation: number;
+      if (compiled.repeat !== 'infinite') {
+        animation = withTiming(
+          span,
+          { duration: (span - from) / rate, easing: LINEAR, reduceMotion: NEVER },
+          (finished) => {
+            if (finished) scheduleOnRN(notifyComplete);
+          },
+        );
+      } else {
+        const cycle = withTiming(span, { duration: span / rate, easing: LINEAR, reduceMotion: NEVER });
+        const forever = withRepeat(
+          withSequence(NEVER, withTiming(0, { duration: 0, reduceMotion: NEVER }), cycle),
+          -1,
+          false,
+          undefined,
+          NEVER,
+        );
+        animation =
+          from === 0
+            ? forever
+            : withSequence(NEVER, withTiming(span, { duration: (span - from) / rate, easing: LINEAR, reduceMotion: NEVER }), forever);
+      }
+      clockMs.value = waitMs > 0 ? withDelay(waitMs, animation, NEVER) : animation;
+    },
+    [clockMs, compiled, notifyComplete, playheadMs, shouldReduceMotion],
+  );
+
   const play = useCallback(() => {
+    if (repeats) {
+      runLoop(0, delayMs);
+      return;
+    }
     if (playheadMs.value >= compiled.durationMs) playheadMs.value = 0;
-    animateTo(compiled.durationMs, 1);
-  }, [animateTo, compiled.durationMs, playheadMs]);
+    animateTo(compiled.durationMs, 1, delayMs);
+  }, [animateTo, compiled.durationMs, delayMs, playheadMs, repeats, runLoop]);
 
   const pause = useCallback(() => {
+    cancelAnimation(clockMs);
     cancelAnimation(playheadMs);
     playingRef.current = false;
-  }, [playheadMs]);
+  }, [clockMs, playheadMs]);
 
   const resume = useCallback(() => {
+    if (repeats) {
+      runLoop(clockMs.value, 0);
+      return;
+    }
     const destination = directionRef.current === 1 ? compiled.durationMs : 0;
     animateTo(destination, directionRef.current);
-  }, [animateTo, compiled.durationMs]);
+  }, [animateTo, clockMs, compiled.durationMs, repeats, runLoop]);
 
   const reverse = useCallback(() => {
+    cancelAnimation(clockMs);
     if (playheadMs.value <= 0) playheadMs.value = compiled.durationMs;
     animateTo(0, -1);
-  }, [animateTo, compiled.durationMs, playheadMs]);
+  }, [animateTo, clockMs, compiled.durationMs, playheadMs]);
 
   const restart = useCallback(() => {
+    cancelAnimation(clockMs);
     cancelAnimation(playheadMs);
     playheadMs.value = 0;
-    animateTo(compiled.durationMs, 1);
-  }, [animateTo, compiled.durationMs, playheadMs]);
+    if (repeats) runLoop(0, delayMs);
+    else animateTo(compiled.durationMs, 1, delayMs);
+  }, [animateTo, clockMs, compiled.durationMs, delayMs, playheadMs, repeats, runLoop]);
 
   const seek = useCallback(
     (timeMs: number) => {
       if (!Number.isFinite(timeMs)) throw new RangeError('timeMs must be finite');
+      cancelAnimation(clockMs);
       cancelAnimation(playheadMs);
       playingRef.current = false;
-      playheadMs.value = Math.min(Math.max(0, timeMs), compiled.durationMs);
+      const time = Math.min(Math.max(0, timeMs), compiled.durationMs);
+      clockMs.value = time;
+      playheadMs.value = time;
     },
-    [compiled.durationMs, playheadMs],
+    [clockMs, compiled.durationMs, playheadMs],
   );
 
   const setProgress = useCallback(
@@ -172,44 +285,46 @@ export function useMotion(
 
       playbackRateRef.current = rate;
 
-      if (playingRef.current) {
-        const destination = directionRef.current === 1 ? compiled.durationMs : 0;
-        animateTo(destination, directionRef.current);
-      }
+      if (playingRef.current) resume();
     },
-    [animateTo, compiled.durationMs],
+    [resume],
   );
 
   const cancel = useCallback(() => {
+    cancelAnimation(clockMs);
     cancelAnimation(playheadMs);
     playingRef.current = false;
-  }, [playheadMs]);
+  }, [clockMs, playheadMs]);
 
   useEffect(() => {
     if (!shouldReduceMotion) return;
 
     const wasPlaying = playingRef.current;
+    cancelAnimation(clockMs);
     cancelAnimation(playheadMs);
     playingRef.current = false;
 
-    const destination = reducedMotionDestination(
-      playheadMs.value,
-      compiled.durationMs,
-      directionRef.current,
-      options.reducedMotionBehavior ?? 'finish',
-    );
+    const behavior = options.reducedMotionBehavior ?? 'finish';
+    const destination =
+      repeats && behavior === 'finish'
+        ? finalRunEnd(compiled)
+        : reducedMotionDestination(
+            playheadMs.value,
+            compiled.durationMs,
+            directionRef.current,
+            behavior,
+          );
     playheadMs.value = destination;
 
-    if (
-      wasPlaying &&
-      (options.reducedMotionBehavior ?? 'finish') === 'finish'
-    ) {
+    if (wasPlaying && behavior === 'finish' && compiled.repeat !== 'infinite') {
       onCompleteRef.current?.();
     }
   }, [
-    compiled.durationMs,
+    clockMs,
+    compiled,
     options.reducedMotionBehavior,
     playheadMs,
+    repeats,
     shouldReduceMotion,
   ]);
 
@@ -220,6 +335,7 @@ export function useMotion(
       if (state !== 'active') {
         resumeAfterBackgroundRef.current = playingRef.current;
         if (playingRef.current) {
+          cancelAnimation(clockMs);
           cancelAnimation(playheadMs);
           playingRef.current = false;
         }
@@ -233,16 +349,17 @@ export function useMotion(
     });
 
     return () => subscription.remove();
-  }, [options.pauseOnBackground, playheadMs, resume]);
+  }, [clockMs, options.pauseOnBackground, playheadMs, resume]);
 
   useEffect(() => {
     if (options.autoplay) play();
     return () => {
       resumeAfterBackgroundRef.current = false;
       playingRef.current = false;
+      cancelAnimation(clockMs);
       cancelAnimation(playheadMs);
     };
-  }, [options.autoplay, play, playheadMs]);
+  }, [clockMs, options.autoplay, play, playheadMs]);
 
   return useMemo(
     () => ({
@@ -289,4 +406,31 @@ export function useMotionStyle(
     const values = evaluateNativePlan(plan, motion.playheadMs.value);
     return valuesToAnimatedStyle(values);
   }, [plan, motion.playheadMs]);
+}
+
+/**
+ * One property of a motion target as a shared value, for consumers that take
+ * shared values rather than styles (Skia props, shader uniforms). `map`, a
+ * worklet, shapes it on the UI thread (for example into a Skia transform).
+ */
+export function useMotionValue<T = number>(
+  motion: NativeMotionHandle,
+  target: string,
+  property: string,
+  map?: (value: number) => T,
+): SharedValue<T> {
+  const plan = useMemo(
+    () => createNativeTargetPlan(motion.compiled, target),
+    [motion.compiled, target],
+  );
+  if (!plan.properties.includes(property)) {
+    throw new Error(`Motion "${motion.compiled.id}" has no ${target}.${property}`);
+  }
+
+  return useDerivedValue(() => {
+    const values = evaluateNativePlan(plan, motion.playheadMs.value) as Record<string, MotionValue>;
+    const raw = values[property];
+    const value = typeof raw === 'number' ? raw : 0;
+    return (map ? map(value) : value) as T;
+  }, [plan, motion.playheadMs, property, map]);
 }

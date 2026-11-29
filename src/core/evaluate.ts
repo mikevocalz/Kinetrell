@@ -2,7 +2,8 @@ import { applyEase } from './easing.js';
 import { interpolateColorValue } from './color.js';
 import type { CompiledMotion, CompiledTrack, MotionState, MotionValue } from './types.js';
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+// Exact at t = 1, so a track lands on its target rather than a rounding of it.
+const lerp = (a: number, b: number, t: number) => (t === 1 ? b : a + (b - a) * t);
 
 function interpolateValue(from: MotionValue | undefined, to: MotionValue, t: number): MotionValue {
   if (typeof from === 'number' && typeof to === 'number') return lerp(from, to, t);
