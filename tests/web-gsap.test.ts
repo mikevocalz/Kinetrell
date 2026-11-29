@@ -5,6 +5,7 @@ import {
 } from '../src/core/index.js';
 import {
   createGsapTimeline,
+  settleReducedMotion,
   toGsapEase,
 } from '../src/web/gsap.js';
 
@@ -42,5 +43,41 @@ describe('real GSAP adapter', () => {
     expect(box.x).toBeCloseTo(100, 4);
 
     timeline.kill();
+  });
+});
+
+describe('settleReducedMotion', () => {
+  const scene = () => {
+    const box = { x: 0 };
+    const motion = compileMotion(
+      defineMotion({
+        id: 'reduced-settle',
+        initial: { box: { x: 0 } },
+        tracks: [{ target: 'box', to: { x: 100 }, durationMs: 1000, ease: 'linear' }],
+      }),
+    );
+    return { box, timeline: createGsapTimeline(motion, { box }, { paused: false }) };
+  };
+
+  it('finish jumps to the final state and stops', () => {
+    const { box, timeline } = scene();
+    settleReducedMotion(timeline, 'finish');
+    expect(timeline.progress()).toBe(1);
+    expect(timeline.paused()).toBe(true);
+    expect(box.x).toBe(100);
+  });
+
+  it('defaults to finish', () => {
+    const { timeline } = scene();
+    settleReducedMotion(timeline);
+    expect(timeline.progress()).toBe(1);
+  });
+
+  it('pause holds the start of a fresh timeline', () => {
+    const { box, timeline } = scene();
+    settleReducedMotion(timeline, 'pause');
+    expect(timeline.progress()).toBe(0);
+    expect(timeline.paused()).toBe(true);
+    expect(box.x).toBe(0);
   });
 });

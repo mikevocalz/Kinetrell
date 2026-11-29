@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `GsapMotionProvider` takes `reducedMotionBehavior` (`'finish' | 'pause'`,
+  default `'finish'`), matching the native runtime option of the same name.
+  `'pause'` keeps a scroll-linked scene at the start of its range under
+  reduced motion instead of jumping it to the final frame.
+- `kinetrell/web/gsap` exports `settleReducedMotion(timeline, behavior)`, the
+  function the provider uses, for timelines built with `createGsapTimeline`.
+
 ## 0.1.0-alpha.2 — 2026-11-04
 
 Dependency lane bump. No runtime API changes beyond the capability flags below.
