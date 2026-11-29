@@ -1,7 +1,7 @@
 import { evaluateMotion } from '../core/evaluate.js';
 import type {
   CompiledMotion,
-  EaseName,
+  MotionEase,
   MotionState,
   MotionValue,
 } from '../core/types.js';
@@ -15,7 +15,7 @@ export type NativePropertyTrack = Readonly<{
   repeat: number;
   repeatDelayMs: number;
   yoyo: boolean;
-  ease: EaseName;
+  ease: MotionEase;
 }>;
 
 export type NativeTargetPlan = Readonly<{

@@ -1,5 +1,5 @@
 import type {
-  EaseName,
+  MotionEase,
   MotionState,
   MotionTrack,
 } from './types.js';
@@ -7,7 +7,7 @@ import type {
 export type MotionKeyframe = Readonly<{
   offset: number;
   value: MotionState;
-  ease?: EaseName;
+  ease?: MotionEase;
 }>;
 
 export function keyframesToTracks(
@@ -16,7 +16,7 @@ export function keyframesToTracks(
   options: Readonly<{
     durationMs: number;
     atMs?: number;
-    ease?: EaseName;
+    ease?: MotionEase;
   }>,
 ): readonly MotionTrack[] {
   if (!target.trim()) throw new Error('target is required');

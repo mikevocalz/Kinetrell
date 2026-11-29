@@ -1,5 +1,6 @@
 import { interpolateColor } from 'react-native-reanimated';
-import type { EaseName, MotionValue } from '../core/types.js';
+import { applyEase } from '../core/easing.js';
+import type { MotionEase, MotionValue } from '../core/types.js';
 import type { NativeTargetPlan } from './plan.js';
 
 const COLOR_PROPERTIES = [
@@ -21,33 +22,6 @@ function isColorProperty(property: string) {
   return false;
 }
 
-function easeProgress(name: EaseName, value: number) {
-  'worklet';
-  const t = Math.min(1, Math.max(0, value));
-
-  switch (name) {
-    case 'linear':
-      return t;
-    case 'quad.in':
-      return t * t;
-    case 'quad.out':
-      return 1 - (1 - t) * (1 - t);
-    case 'quad.inOut':
-      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-    case 'cubic.in':
-    case 'power2.in':
-      return t * t * t;
-    case 'cubic.out':
-    case 'power2.out':
-      return 1 - Math.pow(1 - t, 3);
-    case 'cubic.inOut':
-    case 'power2.inOut':
-      return t < 0.5
-        ? 4 * t * t * t
-        : 1 - Math.pow(-2 * t + 2, 3) / 2;
-  }
-}
-
 function directedTrackProgress(
   timeMs: number,
   startMs: number,
@@ -55,7 +29,7 @@ function directedTrackProgress(
   repeat: number,
   repeatDelayMs: number,
   yoyo: boolean,
-  ease: EaseName,
+  ease: MotionEase,
 ) {
   'worklet';
 
@@ -74,7 +48,7 @@ function directedTrackProgress(
   const raw = withinCycle >= durationMs ? 1 : withinCycle / durationMs;
   const directed = yoyo && cycle % 2 === 1 ? 1 - raw : raw;
 
-  return easeProgress(ease, directed);
+  return applyEase(ease, directed);
 }
 
 function interpolateValue(
@@ -86,7 +60,7 @@ function interpolateValue(
   'worklet';
 
   if (typeof from === 'number' && typeof to === 'number') {
-    return from + (to - from) * progress;
+    return progress === 1 ? to : from + (to - from) * progress;
   }
 
   if (
@@ -156,6 +130,12 @@ export function valuesToAnimatedStyle(values: Record<string, MotionValue>) {
       case 'translateY':
         transform.push({ translateY: value });
         break;
+      case 'xPercent':
+        transform.push({ translateX: `${value}%` });
+        break;
+      case 'yPercent':
+        transform.push({ translateY: `${value}%` });
+        break;
       case 'scale':
         transform.push({ scale: value });
         break;
@@ -170,6 +150,12 @@ export function valuesToAnimatedStyle(values: Record<string, MotionValue>) {
         transform.push({
           rotate: typeof value === 'number' ? `${value}deg` : value,
         });
+        break;
+      case 'skewX':
+        transform.push({ skewX: typeof value === 'number' ? `${value}deg` : value });
+        break;
+      case 'skewY':
+        transform.push({ skewY: typeof value === 'number' ? `${value}deg` : value });
         break;
       default:
         style[property] = value;

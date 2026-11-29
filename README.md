@@ -41,6 +41,11 @@ const compiled = compileMotion(motion);
 const stateAt210ms = evaluateMotion(compiled, 210);
 ```
 
+Eases are a name, `cubicBezier()`, `steps()` or `spring()`; a motion can
+`repeat` (a count or `'infinite'`) and `yoyo`; `defineTransition()` describes a
+state change that runs from wherever a value is. See
+[docs/eases-loops-transitions.md](docs/eases-loops-transitions.md).
+
 ## GSAP-style recorder
 
 ```ts
