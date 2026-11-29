@@ -11,6 +11,24 @@ export type GsapTimelineOptions = Readonly<{
   paused?: boolean;
 }>;
 
+/**
+ * Where a timeline rests when reduced motion is in effect. `finish` jumps to
+ * the final state (the default, for entrances). `pause` holds the current
+ * playhead, which for a fresh timeline is its start: use it for scroll-linked
+ * scenes, whose resting state is the top of the scroll range.
+ */
+export type WebReducedMotionBehavior = 'finish' | 'pause';
+
+/** Stop playback for reduced motion and leave the timeline at its resting state. */
+export function settleReducedMotion(
+  timeline: gsap.core.Timeline,
+  behavior: WebReducedMotionBehavior = 'finish',
+) {
+  if (behavior === 'finish') timeline.progress(1);
+  timeline.pause();
+  return timeline;
+}
+
 let scrollTriggerRegistered = false;
 
 export function toGsapEase(name: EaseName): string {

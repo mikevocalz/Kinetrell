@@ -23,6 +23,11 @@ The provider defaults to `reducedMotion="system"`. When the browser reports
 `prefers-reduced-motion: reduce`, Kinetrell skips decorative playback and
 places the scene at its stable final state.
 
+A scroll-linked scene rests at the start of its range instead: pass
+`reducedMotionBehavior="pause"` and the timeline stays paused at its current
+playhead (the start, for a timeline that has not played). The same option on
+the native runtime is `reducedMotionBehavior: 'pause'`.
+
 Use `always` or `never` only when an application has an explicit policy.
 
 These are React DOM components, not React Native components. Native consumers

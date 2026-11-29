@@ -16,7 +16,11 @@ import {
 } from 'react';
 import type gsap from 'gsap';
 import type { CompiledMotion } from '../core/types.js';
-import { createGsapTimeline } from './gsap.js';
+import {
+  createGsapTimeline,
+  settleReducedMotion,
+  type WebReducedMotionBehavior,
+} from './gsap.js';
 
 export type WebReducedMotionPolicy = 'system' | 'always' | 'never';
 
@@ -55,6 +59,8 @@ export type GsapMotionProviderProps = Readonly<{
   motion: CompiledMotion;
   autoplay?: boolean;
   reducedMotion?: WebReducedMotionPolicy;
+  /** Resting state under reduced motion. Default `finish`. */
+  reducedMotionBehavior?: WebReducedMotionBehavior;
   children: ReactNode;
   onTimeline?: (timeline: gsap.core.Timeline | null) => void;
 }>;
@@ -63,6 +69,7 @@ export function GsapMotionProvider({
   motion,
   autoplay = true,
   reducedMotion = 'system',
+  reducedMotionBehavior = 'finish',
   children,
   onTimeline,
 }: GsapMotionProviderProps) {
@@ -94,7 +101,7 @@ export function GsapMotionProvider({
     onTimeline?.(timeline);
 
     if (shouldReduce) {
-      timeline.progress(1).pause();
+      settleReducedMotion(timeline, reducedMotionBehavior);
     } else if (autoplay) {
       timeline.play();
     }
@@ -103,7 +110,7 @@ export function GsapMotionProvider({
       onTimeline?.(null);
       timeline.kill();
     };
-  }, [autoplay, motion, onTimeline, revision, shouldReduce]);
+  }, [autoplay, motion, onTimeline, reducedMotionBehavior, revision, shouldReduce]);
 
   const value = useMemo(() => ({ registerNode }), [registerNode]);
 
