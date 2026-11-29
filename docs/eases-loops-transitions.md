@@ -86,6 +86,9 @@ A transition moves a target to each new state from where it is now, like a CSS
 | native | `useMotionTransition(transition, state, { reducedMotion, onComplete })` returns an animated style; `MotionTransitionView` wraps it; `useMotionTransitionValue(transition, target)` returns a shared value for Skia, with `target` a number or a worklet read on the UI thread |
 | web | `gsapTransitionTo(element, state, compileTransition(transition), { immediate, onComplete })` |
 
+`onComplete` fires when the view is at rest in its state: once after mount,
+then whenever a change finishes moving (an interrupted change does not fire).
+
 On native a spring ease runs as Reanimated spring physics, so retargeting
 mid-flight keeps its velocity. On web it runs for its rest time with the
 spring curve as its ease.

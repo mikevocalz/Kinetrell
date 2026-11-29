@@ -23,7 +23,11 @@ import { valuesToAnimatedStyle } from './worklet.js';
 
 export type NativeTransitionOptions = Readonly<{
   reducedMotion?: ReducedMotionPolicy;
-  /** Called once a change has finished moving (not when it is interrupted). */
+  /**
+   * Called when the view comes to rest in its state: once after mount (the
+   * first state applies without motion), then each time a change finishes
+   * moving. Not called for a change that is interrupted.
+   */
   onComplete?: () => void;
 }>;
 
@@ -77,7 +81,9 @@ export function useMotionTransition(
 
   useEffect(() => {
     if (!mounted.current) {
+      // The first state is applied without motion, and the view is at rest in it.
       mounted.current = true;
+      onCompleteRef.current?.();
       return;
     }
     const next = JSON.parse(key) as Record<string, number | string>;
